@@ -1,0 +1,47 @@
+.loading {
+  position: absolute;
+  width: 84px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 24px;
+  background: #ffffffeb;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background: #9b7411;
+  animation: bounce 900ms ease-in-out infinite;
+}
+
+.dot.second {
+  animation: bounce 900ms ease-in-out 150ms infinite;
+}
+
+.dot.third {
+  animation: bounce 900ms ease-in-out 300ms infinite;
+}
+
+@keyframes bounce {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+  }
+
+  40% {
+    transform: translateY(-7px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot,
+  .dot.second,
+  .dot.third {
+    animation: none;
+  }
+}

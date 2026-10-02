@@ -1,0 +1,26 @@
+@font-face {
+  font-family: Inter;
+  src: url('../assets/fonts/Inter-Regular.ttf');
+  font-display: swap;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #fff;
+  color: #171717;
+  font-family: Inter, sans-serif;
+}
+
+.avatar-screen {
+  color: #171717;
+  font-family: Inter, sans-serif;
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+  touch-action: pan-y;
+  user-select: none;
+}

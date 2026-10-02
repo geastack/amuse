@@ -1,0 +1,47 @@
+.portrait-carousel {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.portrait {
+  position: absolute;
+  top: 0;
+  left: 0;
+  object-fit: none;
+  object-position: center;
+  pointer-events: none;
+}
+
+.cover-titles {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.portrait.hidden,
+.cover-titles.hidden {
+  display: none;
+}
+
+.cover-name {
+  position: absolute;
+  bottom: 104px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.name {
+  width: max-content;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 38px;
+  letter-spacing: -1.5px;
+  line-height: 46px;
+  background: #ffffffed;
+  border-radius: 16px;
+  padding: 5px 18px;
+}

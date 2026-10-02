@@ -1,0 +1,13 @@
+.avatar-video {
+  position: absolute;
+  top: 0;
+  left: 0;
+  object-fit: none;
+  object-position: center;
+  background: #fff;
+  visibility: hidden;
+}
+
+.avatar-video.ready {
+  visibility: visible;
+}

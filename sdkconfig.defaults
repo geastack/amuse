@@ -1,0 +1,53 @@
+CONFIG_LWIP_IPV6=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
+CONFIG_HEAP_TRACING_OFF=y
+# Match Spark: capture/AEC and Wi-Fi on CPU0, UI on CPU1.
+# Audio remains above the UI and decoder in task priority.
+# CONFIG_ESP_MAIN_TASK_AFFINITY_CPU0 is not set
+CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1=y
+# CONFIG_ESP_MAIN_TASK_AFFINITY_NO_AFFINITY is not set
+CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_0=y
+# CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_1 is not set
+# The S3's quad flash bus feeds uncached codec/network instructions while
+# PSRAM holds video pixels and external task stacks. DIO halves that bandwidth.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+# CONFIG_ESPTOOLPY_FLASHMODE_DIO is not set
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y
+# The RTP assembler drains bursts into PSRAM. Do not lose a keyframe in the
+# socket's six-packet default mailbox before it can reach that queue.
+CONFIG_LWIP_UDP_RECVMBOX_SIZE=64
+# One display JPEG is larger than lwIP's 5.7 KiB default TCP window. Keep
+# receiving across brief Wi-Fi scheduling/ACK delays instead of closing the
+# window between fragments. These are transport credits, not playback queues.
+# Match Espressif's mailbox recommendation: window / MSS + two entries.
+CONFIG_LWIP_TCP_WND_DEFAULT=32768
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=26
+# Full-duplex PCM uploads must keep sending while earlier packets await ACKs.
+# The default 5760-byte send buffer drops below lwIP's writable low-water mark
+# after a few microphone packets, stalling capture for an ACK round trip.
+# Network allocations use PSRAM; these credits do not delay speaker playback.
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=16384
+# Direct PSRAM scanout must recover at VBlank after a bandwidth underrun.
+# The app caps PCLK at 8 MHz (about 30 Hz) to leave bandwidth for A/V processing.
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+# Route SRTP through the existing mbedTLS backend and S3 crypto peripherals.
+CONFIG_MBEDTLS_HARDWARE_AES=y
+CONFIG_MBEDTLS_HARDWARE_SHA=y
+# Queued RTP must release scarce Wi-Fi RX buffers instead of retaining them.
+CONFIG_LWIP_L2_TO_L3_COPY=y
+# Audio capture and playback share one WebSocket, but must never share a
+# blocking I/O lock. Otherwise microphone TX can prevent response RX draining.
+CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK=y
+CONFIG_ESP_WS_CLIENT_TX_LOCK_TIMEOUT_MS=2000
+# CONFIG_MBEDTLS_SSL_RENEGOTIATION is not set
+# Native baseline H264 decoding: use both cores below audio worker priority.
+# MJPEG is the production path. Do not reserve scarce IRAM for the optional
+# H264 decoder when the app is receiving JPEG pictures.
+# CONFIG_ESP_H264_DECODER_IRAM is not set
+CONFIG_ESP_H264_DUAL_TASK=y
+CONFIG_ESP_H264_DUAL_TASK_CORE=0
+CONFIG_ESP_H264_DUAL_TASK_PRIORITY=4

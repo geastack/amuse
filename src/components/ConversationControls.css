@@ -1,0 +1,44 @@
+.controls {
+  position: absolute;
+  z-index: 2;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.message {
+  background: #fffffff2;
+  border-radius: 14px;
+  padding: 10px 16px;
+  text-align: center;
+  font-size: 18px;
+  line-height: 25px;
+}
+
+.connect {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 65px;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  font: inherit;
+  font-size: 26px;
+  color: #19170d;
+  background: #ffda43;
+  cursor: pointer;
+}
+
+.connect:disabled {
+  background: #ffedac;
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.connect:focus-visible {
+  outline: 3px solid #171717;
+  outline-offset: 4px;
+}

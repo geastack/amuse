@@ -1,0 +1,7 @@
+{
+  "elevenlabs_agent_id": "${FELIPE_ELEVENLABS_AGENT_ID}",
+  "elevenlabs_disable_first_message_interruptions": true,
+  "elevenlabs_turn_eagerness": "eager",
+  "elevenlabs_speculative_turn": false,
+  "elevenlabs_interruptions_enabled": false
+}

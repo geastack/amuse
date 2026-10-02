@@ -1,0 +1,2 @@
+-r video-bridge-requirements.txt
+sounddevice==0.5.6

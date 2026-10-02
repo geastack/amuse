@@ -1,0 +1,115 @@
+{
+  "name": "amuse",
+  "version": "0.1.0",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prebuild": "npm run prepare:portraits",
+    "build": "gea build --board amoled-18",
+    "build:amoled-18": "gea build --board amoled-18",
+    "build:amoled-206": "gea build --board amoled",
+    "flash": "gea flash",
+    "flash:amoled-18": "gea flash --board amoled-18",
+    "flash:amoled-206": "gea flash --board amoled",
+    "check": "npm run lint && npm run format:check && npm run typecheck",
+    "test": "node --import tsx --test test/*.test.ts",
+    "test:bridge": "PYTHONPATH=tools python3 -B -m unittest discover -s test/bridge -p 'test_*.py'",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json",
+    "lint": "npm run lint:js && npm run lint:css",
+    "lint:fix": "npm run lint:js -- --fix && npm run lint:css -- --fix",
+    "format": "npm run lint:fix && prettier . --write",
+    "format:check": "prettier . --check",
+    "lint:js": "eslint . --max-warnings 0",
+    "lint:css": "stylelint \"src/**/*.css\" --max-warnings 0",
+    "build:device": "gea build",
+    "prepare:portraits": "tsx tools/prepare-portraits.ts"
+  },
+  "dependencies": {
+    "@geajs/core": "1.5.1",
+    "@geastack/chips": "0.1.5",
+    "@geastack/cli": "0.1.94",
+    "@geastack/compiler": "1.0.22",
+    "@geastack/core": "0.1.36",
+    "@geastack/elements": "0.1.5",
+    "@geastack/engine": "0.1.13",
+    "@geastack/geaos": "0.1.3",
+    "@geastack/geatsc-plugin-gea": "0.1.19",
+    "@geastack/host": "0.1.14",
+    "@geastack/targets": "0.1.92"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@geajs/vite-plugin": "1.5.0",
+    "@stylistic/eslint-plugin": "^5.10.0",
+    "@types/node": "^26.6.3",
+    "eslint": "^10.11.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^16.5.0",
+    "jiti": "^2.7.0",
+    "prettier": "^3.9.9",
+    "sharp": "0.35.5",
+    "stylelint": "^17.15.0",
+    "tsx": "^4.23.15",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.71.0",
+    "vite": "^8.0.0"
+  },
+  "gea": {
+    "id": "amuse",
+    "name": "Gea Amuse",
+    "entry": "src/main.tsx",
+    "runtime": "gea",
+    "cssDevicePixelRatio": 1,
+    "targets": {
+      "esp32": {
+        "prebuild": "npm run prepare:portraits",
+        "sdkconfig": "sdkconfig.defaults",
+        "boards": {
+          "esp32-s3-touch-amoled-2.06": {
+            "build": {
+              "renderer": {
+                "fuseReplayFlush": true
+              }
+            }
+          },
+          "esp32-s3-touch-amoled-1.8": {
+            "build": {
+              "renderer": {
+                "fuseReplayFlush": true
+              },
+              "display": {
+                "presentStream": "continuous",
+                "framebufferStream": "continuous"
+              }
+            }
+          }
+        }
+      }
+    },
+    "defines": [
+      "GEA_AUDIO_FULL_DUPLEX=1",
+      "GEA_AUDIO_ECHO_CANCELLATION=1",
+      "GEA_AUDIO_AEC_OUTPUT_GAIN_SCALE=0.501187234f",
+      "GEA_EMBEDDED_WIFI_STATIC_TX_BUFFERS=8",
+      "GEA_EMBEDDED_WIFI_CACHE_TX_BUFFERS=16",
+      "GEA_EMBEDDED_WIFI_STATIC_RX_BUFFERS=8",
+      "GEA_EMBEDDED_WIFI_DYNAMIC_RX_BUFFERS=32",
+      "GEA_EMBEDDED_RUNTIME_TASK_STACK_BYTES=524288",
+      "GEA_EMBEDDED_RUNTIME_TASK_STACK_EXTERNAL=1",
+      "GEA_EMBEDDED_RENDER_WORKER_STACK_EXTERNAL=1",
+      "GEA_EMBEDDED_DISPLAY_RGB_BOUNCE=0",
+      "GEA_EMBEDDED_DISPLAY_RGB_PCLK_HZ=8000000",
+      "GEA_EMBEDDED_PERF=0",
+      "GEA_EMBEDDED_RUNTIME_TASK_PRIORITY=3",
+      "GEA_EMBEDDED_FRAME_SCHEDULER_MAX_CATCHUP_FRAMES_BEFORE_YIELD=1",
+      "GEA_EMBEDDED_DISPLAY_FLUSH_CHUNK_MAX=8",
+      "GEA_EMBEDDED_DISPLAY_FLUSH_QUEUE_DEPTH=2",
+      "GEA_EMBEDDED_DISPLAY_FLUSH_BUFFER_MAX_BYTES=32768"
+    ]
+  },
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  },
+  "description": "Gea Amuse: swipe between expressive AI characters with Gea, LemonSlice, Daily, and ElevenLabs."
+}
