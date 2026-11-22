@@ -11,6 +11,27 @@ from video_bridge import Observer
 
 
 class MicrophoneGainTest(unittest.TestCase):
+    def test_noise_estimate_trains_during_protected_opening_without_publishing(self):
+        class Suppressor:
+            calls = 0
+
+            def process(self, samples):
+                self.calls += 1
+                return (samples / 2).astype("<i2")
+
+        gate = OpeningMicrophoneGate()
+        suppressor = Suppressor()
+        observer = SimpleNamespace(diagnostic_silent_mic=False, condition=threading.Condition(),
+                                   opening_microphone_gate=gate, microphone_gain=MicrophoneGain(0),
+                                   microphone_noise_suppressor=suppressor)
+        voice = np.full(320, 4000, dtype="<i2").tobytes()
+        self.assertEqual(Observer.microphone_frames(observer, voice), bytes(640))
+        self.assertEqual(suppressor.calls, 1)
+        gate.complete = True
+        output = np.frombuffer(Observer.microphone_frames(observer, voice), dtype="<i2")
+        self.assertEqual(suppressor.calls, 2)
+        self.assertTrue(np.all(output == 2000))
+
     def test_quiet_speech_is_boosted_with_unchanged_packet_length(self):
         source = np.array([-1000, -300, 0, 300, 1000], dtype="<i2")
         output = MicrophoneGain().apply(source.tobytes())

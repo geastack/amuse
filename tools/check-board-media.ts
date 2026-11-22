@@ -72,10 +72,11 @@ const checkLoading = process.argv.includes('--check-loading')
 const regularReplyOverlap = process.argv.includes('--regular-reply-overlap')
 const regularReply = regularReplyOverlap || process.argv.includes('--regular-reply')
 const acousticOverlap = process.argv.includes('--acoustic-overlap') || regularReplyOverlap
-let welcomeHadAudio = false
+let welcomeFinished = false
 let welcomeQuietFrames = 0
 let primerStartedAt = 0
 let regularReplyText = false
+let primerTranscribed = false
 let regularReplyStartedAt = 0
 let overlapTimer: ReturnType<typeof setTimeout> | undefined
 let calibrationTimer: ReturnType<typeof setTimeout> | undefined
@@ -87,6 +88,34 @@ let overlapTranscription = false
 let repeatTranscription = false
 const volumeArgument = process.argv.find((argument) => argument.startsWith('--fixture-volume='))
 const fixtureVolume = volumeArgument ? Number(volumeArgument.slice('--fixture-volume='.length)) : 1
+const interruptionArgument = process.argv.find((argument) =>
+  argument.startsWith('--interruption-fixture='),
+)
+const interruptionFixture =
+  interruptionArgument?.slice('--interruption-fixture='.length) ?? 'barge-in.wav'
+const primerArgument = process.argv.find((argument) => argument.startsWith('--primer-fixture='))
+const primerFixture =
+  primerArgument?.slice('--primer-fixture='.length) ??
+  (regularReplyOverlap ? 'story-request.wav' : 'barge-in.wav')
+
+if (!['story-request.wav', 'barge-in.wav', 'two-plus-two.wav'].includes(primerFixture)) {
+  throw new Error('Use --primer-fixture=story-request.wav, barge-in.wav or two-plus-two.wav.')
+}
+
+const overlapDelayArgument = process.argv.find((argument) =>
+  argument.startsWith('--overlap-delay-ms='),
+)
+const overlapDelayMs = overlapDelayArgument
+  ? Number(overlapDelayArgument.slice('--overlap-delay-ms='.length))
+  : 1500
+
+if (!Number.isInteger(overlapDelayMs) || overlapDelayMs < 0 || overlapDelayMs > 5000) {
+  throw new Error('Use --overlap-delay-ms=0 through 5000.')
+}
+
+if (!['barge-in.wav', 'two-plus-two.wav'].includes(interruptionFixture)) {
+  throw new Error('Use --interruption-fixture=barge-in.wav or two-plus-two.wav.')
+}
 
 if (!Number.isFinite(fixtureVolume) || fixtureVolume <= 0 || fixtureVolume > 1) {
   throw new Error('Use --fixture-volume greater than 0 and at most 1.')
@@ -116,15 +145,19 @@ const loadingPositions = new Map<number, Set<number>>()
 function observeLine(line: string): void {
   console.info(`${Date.now() - started}ms ${line}`)
   if (regularReply && !externalConversation) {
-    // Hardware capture is now absent during the greeting, so no AEC reference
-    // logs exist then. The completion message establishes that it has played.
-    if (line.includes('Opening finished; hardware microphone started')) {
-      welcomeHadAudio = true
+    // A pause in greeting audio is not completion. The bridge confirms that
+    // the protected opening has played before any story fixture can start.
+    if (line.includes('Opening finished;')) {
+      welcomeFinished = true
     }
 
     const reference = /ref_rms=(\d+)/.exec(line)
 
-    if (primerStartedAt && line.includes('Avatar event agent_transcription')) {
+    if (primerStartedAt && line.includes('Avatar event user_transcription')) {
+      primerTranscribed = true
+    }
+
+    if (primerTranscribed && line.includes('Avatar event agent_transcription')) {
       regularReplyText = true
     }
 
@@ -132,10 +165,9 @@ function observeLine(line: string): void {
       const rms = Number(reference[1])
 
       if (!primerStartedAt) {
-        welcomeHadAudio ||= rms > 100
         // The ES7210's analog reference has an ADC noise floor even when the
         // speaker is silent; requiring digital zero never starts this fixture.
-        welcomeQuietFrames = welcomeHadAudio && rms < 10 ? welcomeQuietFrames + 1 : 0
+        welcomeQuietFrames = welcomeFinished && rms < 10 ? welcomeQuietFrames + 1 : 0
         if (welcomeQuietFrames >= 2) {
           primerStartedAt = Date.now()
           console.info('Welcome finished; requesting a reply:', Date.now() - started, 'ms')
@@ -144,12 +176,7 @@ function observeLine(line: string): void {
             [
               '-v',
               String(fixtureVolume),
-              fileURLToPath(
-                new URL(
-                  regularReplyOverlap ? './story-request.wav' : './barge-in.wav',
-                  import.meta.url,
-                ),
-              ),
+              fileURLToPath(new URL(`./${primerFixture}`, import.meta.url)),
             ],
             { stdio: 'ignore' },
           )
@@ -161,18 +188,23 @@ function observeLine(line: string): void {
         if (regularReplyOverlap) {
           overlapTimer = setTimeout(() => {
             overlapStartedAt = Date.now()
-            console.info('Regular reply interruption fixture started:', Date.now() - started, 'ms')
+            console.info(
+              'Regular reply interruption fixture started:',
+              Date.now() - started,
+              'ms wall=',
+              Date.now(),
+            )
             overlapPlayer = spawn(
               '/usr/bin/afplay',
               [
                 '-v',
                 String(fixtureVolume),
-                fileURLToPath(new URL('./barge-in.wav', import.meta.url)),
+                fileURLToPath(new URL(`./${interruptionFixture}`, import.meta.url)),
               ],
               { stdio: 'ignore' },
             )
             overlapPlayer.on('error', (error) => cleanupErrors.push(error.message))
-          }, 1500)
+          }, overlapDelayMs)
         }
       }
     }

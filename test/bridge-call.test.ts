@@ -18,8 +18,8 @@ class Socket {
 
   close(): void {}
 
-  deliver(event: string): void {
-    this.onmessage?.({ data: JSON.stringify({ event }) })
+  deliver(event: string, data?: object): void {
+    this.onmessage?.({ data: JSON.stringify({ event, data }) })
   }
 }
 
@@ -29,6 +29,8 @@ class Pcm {
   uploads = 0
   receives = 0
   startupMs: number | undefined
+  uploadPrefix = ''
+  closes = 0
 
   constructor() {
     Pcm.current = this
@@ -43,11 +45,14 @@ class Pcm {
     this.inputs++
   }
 
-  pipeTo(): void {
+  pipeTo(_socket: Socket, prefix: string): void {
     this.uploads++
+    this.uploadPrefix = prefix
   }
 
-  close(): void {}
+  close(): void {
+    this.closes++
+  }
 }
 
 async function fixture(
@@ -57,6 +62,7 @@ async function fixture(
     release: () => void,
   ) => Promise<void>,
   pending = false,
+  warmMicrophone = false,
 ): Promise<void> {
   const descriptors = new Map(
     ['WebSocket', 'PcmAudioStream', 'navigator'].map((key) => [
@@ -93,7 +99,7 @@ async function fixture(
   const bridge = new VideoBridge('http://example.test', 'x'.repeat(32), 410, 502)
 
   bridge.start = async () => 'http://example.test/streams/test'
-  const call = new BridgeCall(bridge)
+  const call = new BridgeCall(bridge, undefined, warmMicrophone)
 
   try {
     await call.join({
@@ -134,6 +140,21 @@ test('hardware capture stays unopened until greeting completion, then starts onc
   })
 })
 
+test('native capture warms AEC before greeting even when bot_ready was missed', async () => {
+  await fixture(
+    async (_call, state) => {
+      assert.equal(state.captures, 1)
+      assert.equal(Pcm.current.uploadPrefix, '{"pcm":"')
+      Socket.current.deliver('microphone-ready')
+      await setImmediate()
+      assert.equal(state.captures, 1)
+      assert.equal(Pcm.current.uploads, 1)
+    },
+    false,
+    true,
+  )
+})
+
 test('Stop while hardware capture is opening releases the late track without uploading', async () => {
   await fixture(async (call, state, release) => {
     Socket.current.deliver('microphone-ready')
@@ -145,4 +166,15 @@ test('Stop while hardware capture is opening releases the late track without upl
     assert.equal(Pcm.current.inputs, 0)
     assert.equal(Pcm.current.uploads, 0)
   }, true)
+})
+
+test('panic closes PCM immediately and ignores later microphone-ready messages', async () => {
+  await fixture(async (call, state) => {
+    call.silence()
+    assert.equal(Pcm.current.closes, 1)
+    Socket.current.deliver('microphone-ready')
+    await setImmediate()
+    assert.equal(state.captures, 0)
+    assert.equal(Pcm.current.inputs, 0)
+  })
 })

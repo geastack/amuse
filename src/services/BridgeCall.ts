@@ -21,7 +21,7 @@ declare const PcmAudioStream: PcmAudioStreamConstructor
 export class BridgeCall implements AvatarCall {
   private socket: WebSocketInstance | null = null
   private pcm: PcmAudioStream | null = null
-  private microphone: MediaStream | null = null
+  private microphone: Awaited<ReturnType<typeof navigator.mediaDevices.getUserMedia>> | null = null
   private microphoneRequested = false
   private closed = false
   private readonly listeners = new Map<CallEvent, ((event: CallEventData | undefined) => void)[]>()
@@ -29,7 +29,20 @@ export class BridgeCall implements AvatarCall {
   constructor(
     private readonly bridge: VideoBridge,
     private readonly framing?: VideoFraming,
+    private readonly warmMicrophone = false,
   ) {}
+
+  get queuedMs(): number {
+    return this.pcm?.queuedMs ?? 0
+  }
+
+  get playedMs(): number {
+    return this.pcm?.playedMs ?? 0
+  }
+
+  get drained(): boolean {
+    return this.pcm?.drained ?? true
+  }
 
   on(event: CallEvent, listener: (data: CallEventData | undefined) => void): void {
     const callbacks = this.listeners.get(event) ?? []
@@ -96,6 +109,7 @@ export class BridgeCall implements AvatarCall {
           const message: unknown = JSON.parse(event.data)
 
           if (isRecord(message) && message.event === 'microphone-ready') {
+            console.log('[Bridge] Opening finished; microphone publication enabled')
             void this.startMicrophone(socket).catch(() => {
               if (!this.closed) {
                 this.emit('error')
@@ -116,13 +130,19 @@ export class BridgeCall implements AvatarCall {
       throw new Error('Bridge join canceled.')
     }
 
-    // Open the speaker independently. Do not create an input track here:
-    // getUserMedia starts the native ADC, capture task and AEC immediately.
+    // Open playback before capture so AEC sees its speaker reference from startup.
     this.pcm = new PcmAudioStream(16000)
     // Play received PCM immediately, without a device startup reservoir.
     this.pcm.receiveFrom(socket, '{"pcm":"', '"}', 0)
     socket.send('{"event":"ready"}')
-    console.info('[Bridge] Speaker connected; hardware microphone remains off during opening')
+    // Train AEC from the first rendered sample even if bot_ready predates
+    // our room attachment.
+    // The bridge's greeting gate keeps these samples out of the conversation.
+    if (this.warmMicrophone) {
+      await this.startMicrophone(socket)
+    }
+
+    console.log('[Bridge] Speaker connected; waiting for microphone readiness')
   }
 
   private async startMicrophone(socket: WebSocketInstance): Promise<void> {
@@ -133,7 +153,7 @@ export class BridgeCall implements AvatarCall {
     this.microphoneRequested = true
     const microphone = await navigator.mediaDevices.getUserMedia({
       video: false,
-      audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false },
+      audio: { echoCancellation: true },
     })
 
     if (this.closed || !this.pcm) {
@@ -147,7 +167,7 @@ export class BridgeCall implements AvatarCall {
     this.microphone = microphone
     this.pcm.setInput(microphone)
     this.pcm.pipeTo(socket, '{"pcm":"', '"}')
-    console.info('[Bridge] Opening finished; hardware microphone started for full duplex')
+    console.log('[Bridge] Hardware microphone connected for full duplex')
   }
 
   sendAppMessage(message: ControlMessage, to: string): void {
@@ -160,9 +180,13 @@ export class BridgeCall implements AvatarCall {
     }
   }
 
-  async leave(): Promise<void> {
+  silence(): void {
     this.closed = true
     this.pcm?.close()
+  }
+
+  async leave(): Promise<void> {
+    this.silence()
     this.pcm = null
     for (const track of this.microphone?.getTracks() ?? []) {
       track.stop()

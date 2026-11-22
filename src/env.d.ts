@@ -12,6 +12,7 @@ declare const process: {
     readonly TODD_ELEVENLABS_AGENT_ID: string
     readonly ZUCK_LEMONSLICE_AGENT_ID: string
     readonly ZUCK_ELEVENLABS_AGENT_ID: string
+    readonly AGENT_CHARACTER?: string
     readonly VIDEO_BRIDGE_URL?: string
     readonly VIDEO_BRIDGE_TOKEN?: string
   }

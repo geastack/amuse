@@ -11,6 +11,35 @@ from microphone_gain import MicrophoneGain
 
 
 class StartupAudioTest(unittest.TestCase):
+    def test_experiment_still_has_bounded_startup_burst(self):
+        observer = SimpleNamespace(
+            condition=threading.Condition(), pending=None, closed=False,
+            frame=None, sequence=0, video_consumed=0, video_format="jpeg",
+            diagnostic_hold_opening_video=False,
+            warmup_before_publishing=False, client=None,
+            opening_microphone_gate=OpeningMicrophoneGate(),
+            started=time.monotonic(), last_network_report=0,
+            width=16, height=16, fit="cover", background="#ffffff",
+            playback=PlaybackBuffer(), experiment_video_fps=0,
+            experiment_last_video_at=0.0,
+        )
+        encoder = threading.Thread(target=Observer.encode_frames, args=(observer,), daemon=True)
+        encoder.start()
+        try:
+            for timestamp in (0, .6, 1.2, 2, 10):
+                with observer.condition:
+                    observer.pending = (b"\xff\x00\x00" * 256, 16, 16, observer.started + timestamp)
+                    observer.condition.notify_all()
+                    observer.condition.wait_for(lambda: observer.pending is None, timeout=.2)
+            self.assertEqual(observer.sequence, 3)
+            self.assertEqual(len(observer.playback.video), 3)
+        finally:
+            with observer.condition:
+                observer.closed = True
+                observer.condition.notify_all()
+            encoder.join(timeout=2)
+            self.assertFalse(encoder.is_alive())
+
     def test_deferred_publication_waits_for_video_and_happens_once(self):
         published = []
         observer = SimpleNamespace(

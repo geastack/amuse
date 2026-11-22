@@ -3,5 +3,5 @@
   "elevenlabs_disable_first_message_interruptions": true,
   "elevenlabs_turn_eagerness": "eager",
   "elevenlabs_speculative_turn": false,
-  "elevenlabs_interruptions_enabled": false
+  "elevenlabs_interruptions_enabled": true
 }

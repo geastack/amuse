@@ -1,0 +1,50 @@
+.lab {
+  background: #101917;
+  color: #e9f1ed;
+  position: relative;
+  font-family: sans-serif;
+  overflow: hidden;
+}
+
+.lab-video {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  display: none;
+}
+
+.lab-video.visible {
+  display: block;
+}
+
+.lab-label {
+  position: absolute;
+  top: 26px;
+  left: 20px;
+  font-size: 14px;
+  color: #a8d5bc;
+}
+
+.lab-character {
+  position: absolute;
+  top: 155px;
+  width: 100%;
+  text-align: center;
+  font-size: 48px;
+  font-weight: 700;
+}
+
+.lab-status {
+  position: absolute;
+  bottom: 72px;
+  left: 20px;
+  font-size: 16px;
+}
+
+.lab-message {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  right: 20px;
+  font-size: 14px;
+}

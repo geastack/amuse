@@ -28,11 +28,11 @@ export class VideoBridge implements VideoBridgeClient {
     }
   }
 
-  private async request(path: string, body: object): Promise<unknown> {
+  private async request(path: string, body: string): Promise<unknown> {
     const request = fetchAsync(`${this.url}${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body,
     })
 
     if (!request) {
@@ -68,14 +68,17 @@ export class VideoBridge implements VideoBridgeClient {
   }
 
   private async open(room: HostedRoom, framing?: VideoFraming): Promise<string> {
-    const response = await this.request('/streams', {
-      room_url: room.room_url,
-      token: room.token,
-      width: this.width,
-      height: this.height,
-      fit: framing?.fit ?? 'cover',
-      background: framing?.background ?? '#ffffff',
-    })
+    const response = await this.request(
+      '/streams',
+      JSON.stringify({
+        room_url: room.room_url,
+        token: room.token,
+        width: this.width,
+        height: this.height,
+        fit: framing?.fit ?? 'cover',
+        background: framing?.background ?? '#ffffff',
+      }),
+    )
 
     if (
       typeof response !== 'object' ||
@@ -100,7 +103,7 @@ export class VideoBridge implements VideoBridgeClient {
       return
     }
 
-    await this.request('/stop', { stream_id: this.streamId })
+    await this.request('/stop', JSON.stringify({ stream_id: this.streamId }))
     this.streamId = ''
   }
 }

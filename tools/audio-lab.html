@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Board Audio Lab</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font: 15px system-ui;
+        background: #101619;
+        color: #e5eee9;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        max-width: 1440px;
+        margin: auto;
+        padding: 32px;
+      }
+      h1 {
+        font-size: 34px;
+        margin: 0 0 8px;
+      }
+      h2 {
+        margin: 0;
+        font-size: 22px;
+      }
+      p {
+        color: #9aada5;
+        line-height: 1.5;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        gap: 20px;
+        align-items: center;
+      }
+      .run {
+        background: #1c2926;
+        border: 1px solid #3d5549;
+        padding: 20px;
+        border-radius: 12px;
+        margin: 24px 0;
+      }
+      .runform {
+        display: flex;
+        gap: 12px;
+        align-items: end;
+        flex-wrap: wrap;
+      }
+      .runform label:first-child {
+        flex: 1;
+        min-width: 250px;
+      }
+      .boards {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+      }
+      article {
+        border: 1px solid #35433e;
+        border-radius: 12px;
+        background: #18211e;
+        padding: 24px;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 13px;
+        color: #b4c5bc;
+      }
+      input,
+      select,
+      textarea,
+      button {
+        font: inherit;
+        border: 1px solid #43594c;
+        border-radius: 6px;
+        background: #101a15;
+        color: #e5eee9;
+        padding: 10px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 80px;
+        resize: vertical;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      button.primary {
+        background: #b6e49a;
+        color: #173019;
+        border-color: #b6e49a;
+      }
+      button.stop {
+        border-color: #b57565;
+        color: #ffbca9;
+      }
+      #panic {
+        background: #d14536;
+        border-color: #ef7768;
+        color: #fff;
+        font-weight: 700;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .status {
+        font: 12px monospace;
+        color: #b6e49a;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        margin: 18px 0;
+      }
+      .actions select {
+        flex: 1;
+      }
+      .prompt {
+        margin: 20px 0;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      details {
+        border-top: 1px solid #35433e;
+        margin-top: 20px;
+        padding-top: 16px;
+      }
+      summary {
+        cursor: pointer;
+        margin-bottom: 16px;
+        font-weight: 600;
+      }
+      .apply {
+        margin-top: 14px;
+        width: 100%;
+      }
+      .metrics {
+        font: 12px monospace;
+        background: #101a15;
+        line-height: 1.7;
+        padding: 12px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        margin: 18px 0;
+      }
+      .timeline {
+        max-height: 260px;
+        overflow: auto;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .entry {
+        border-top: 1px solid #283b30;
+        padding: 8px 0;
+      }
+      .time {
+        color: #819c8b;
+        font: 11px monospace;
+      }
+      .error {
+        color: #ffad98;
+        min-height: 22px;
+      }
+      #runstate {
+        color: #b6e49a;
+        font: 13px monospace;
+      }
+      @media (max-width: 850px) {
+        .boards {
+          grid-template-columns: 1fr;
+        }
+        body {
+          padding: 16px;
+        }
+        header {
+          align-items: start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Board Audio Lab</h1>
+        <p>Flora ↔ Zuck · physical speakers and microphones · live tuning</p>
+      </div>
+      <div>
+        <button class="stop" id="panic">PANIC · silence both</button>
+        <button class="stop" id="stopall">Stop both boards</button>
+      </div>
+    </header>
+    <section class="run">
+      <div class="runform">
+        <label
+          >Conversation topic<input
+            id="topic"
+            value="What makes an assistant useful in everyday life?" /></label
+        ><label
+          >Duration (seconds)<input
+            id="duration"
+            type="number"
+            min="10"
+            max="600"
+            value="90" /></label
+        ><button class="primary" id="natural">Start natural conversation</button>
+      </div>
+      <p>
+        Starts Zuck on 1.8 and Flora on 2.06, waits for both greetings, then asks Flora to begin.
+        Their subsequent conversation travels through the air.
+      </p>
+      <div id="runstate">Idle</div>
+    </section>
+    <div class="error" id="globalerror" role="alert"></div>
+    <main class="boards" id="boards"></main>
+    <script>
+      const ids = ['amoled18', 'amoled206']
+      let latest = null
+      const $ = (id) => document.getElementById(id)
+      const select = (key, label, choices) =>
+        `<label>${label}<select data-setting="${key}">${choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>`
+      const number = (key, label, min, max, step) =>
+        `<label>${label}<input data-setting="${key}" type="number" min="${min}" max="${max}" step="${step}"></label>`
+      for (const id of ids) {
+        const a = document.createElement('article')
+        a.id = id
+        a.innerHTML = `<div class="top"><h2>${id === 'amoled18' ? 'AMOLED 1.8' : 'AMOLED 2.06'}</h2><span class="status">OFFLINE</span></div><p class="message">Waiting for experimental firmware</p><div class="actions"><select class="character"><option value="flora">Flora · OpenAI</option><option value="zuck">Zuck · LemonSlice</option></select><button class="primary start">Start</button><button class="stop end">Stop</button><button class="mute">Mute Flora mic</button></div><div class="prompt"><label>Prompt or words to request<textarea placeholder="Ask a question, request a short reply, or request an interruption"></textarea></label><div class="actions"><button class="say">Send prompt</button><button class="exact">Request exact speech</button></div></div><details open><summary>Board audio · applies immediately</summary><div class="grid">${number('speaker', 'Speaker volume %', 0, 100, 1)}${number('adc_db', 'Microphone ADC gain dB', 0, 42, 6)}${number('gain', 'Post-AEC makeup gain ×', 0.01, 256, 0.01)}${select('mic', 'Physical microphone', [['0', 'Average available mics'], ['1', 'Mic 1'], ...(id === 'amoled206' ? [['2', 'Mic 2']] : [])])}${select(
+          'aec',
+          'Echo cancellation',
+          [
+            [1, 'On'],
+            [0, 'Off'],
+          ],
+        )}${select('nlp', 'Echo residual suppression', [
+          [1, 'On'],
+          [0, 'Off'],
+        ])}${select('nlp_level', 'Residual suppression strength', [
+          [0, 'Normal'],
+          [1, 'Aggressive'],
+          [2, 'Very aggressive'],
+        ])}${select('agc', 'Adaptive gain / peak protection', [
+          [1, 'Adaptive gain + limiter'],
+          [0, 'Fixed gain + peak protection'],
+        ])}${number('agc_db', 'Adaptive gain compression dB', 0, 30, 1)}${number('agc_target', 'Adaptive target below full scale dB', 1, 20, 1)}${select(
+          'ns',
+          'Board microphone noise suppression',
+          [
+            [-1, 'Off'],
+            [0, 'Mild'],
+            [1, 'Medium'],
+            [2, 'Aggressive'],
+          ],
+        )}${number('quiet_ms', 'Quiet echo-reference release ms', 0, 1000, 1)}</div><button class="apply audio">Apply board settings</button><p>No physical anti-noise output is generated. Noise suppression cleans microphone input.</p></details><details><summary>Provider speech detection & noise</summary><div class="grid"><label>Flora input noise reduction<select class="noise"><option value="near_field">Near field</option><option value="far_field">Far field</option><option value="none">Off</option></select></label><label>Zuck bridge noise suppression<select class="bridge-noise"><option value="-1">Off</option><option value="0">Low</option><option value="1">Moderate</option><option value="2" selected>High</option><option value="3">Very high</option></select></label><label>Flora speech threshold<input class="threshold" type="number" min="0" max="1" step=".05" value=".5"></label><label>Flora end-of-turn silence ms<input class="silence" type="number" min="100" max="2000" step="50" value="500"></label></div><div class="actions"><button class="noiseapply">Apply noise</button><button class="vadapply">Apply Flora VAD</button></div><p class="accepted">Awaiting accepted provider settings</p></details><div class="actions"><label>Zuck avatar frames / second (0 = still)<input class="fps" type="number" min="0" max="30" value="0"></label><button class="videoapply">Apply video rate</button></div><div class="actions"><label>Zuck microphone boost (dB)<input class="bridge-gain" type="number" min="0" max="12" step=".1" value="0"></label><button class="gainapply">Apply boost</button><span class="gainstate"></span></div><p>Boost the microphone after board processing, with peak protection. Applies to this session.</p><div class="actions"><label>Flora speaker boost (dB)<input class="speaker-boost" type="number" min="0" max="12" step=".1" value="0"></label><button class="speakerboostapply">Apply speaker boost</button><span class="speakerbooststate"></span></div><p>Raises quiet speech with peak protection. Experimental; resets to 0 dB on Start.</p><div class="actions"><button class="bargein">Enable experimental speech hold</button><span class="holdstate"></span></div><p>Zuck can hold his speaker when his own microphone detects speech. If no new turn is recognized, he stays silent until Stop. This is experimental.</p><pre class="metrics">USB telemetry pending</pre><div class="error" role="alert"></div><h3>Recent events & transcripts</h3><div class="timeline"></div>`
+        $('boards').append(a)
+        a.querySelector('.character').value = id === 'amoled18' ? 'zuck' : 'flora'
+        const run = async (button, action, data = {}) => {
+          button.dataset.busy = '1'
+          button.disabled = true
+          if (action === 'stop') button.textContent = 'Stopping…'
+          a.querySelector('.error').textContent = ''
+          try {
+            await api(`/api/board/${id}/${action}`, data)
+            if (action === 'audio')
+              for (const x of a.querySelectorAll('[data-setting]')) delete x.dataset.dirty
+          } catch (e) {
+            a.querySelector('.error').textContent = e.message
+          } finally {
+            delete button.dataset.busy
+            button.disabled = false
+            if (action === 'stop') button.textContent = 'Stop'
+          }
+        }
+        a.querySelector('.mute').onclick = (e) =>
+          run(e.target, 'microphone', {
+            enabled: latest.boards.find((b) => b.id === id)?.microphoneMuted ?? false,
+          })
+        a.querySelector('.start').onclick = (e) =>
+          run(e.target, 'start', { character: a.querySelector('.character').value })
+        a.querySelector('.character').onchange = (e) => {
+          e.target.dataset.dirty = '1'
+        }
+        for (const x of a.querySelectorAll('[data-setting]'))
+          x.oninput = () => {
+            x.dataset.dirty = '1'
+          }
+        a.querySelector('.end').onclick = (e) => run(e.target, 'stop')
+        for (const exact of [false, true])
+          a.querySelector(exact ? '.exact' : '.say').onclick = (e) =>
+            run(e.target, 'say', { text: a.querySelector('textarea').value, exact })
+        a.querySelector('.audio').onclick = (e) =>
+          run(
+            e.target,
+            'audio',
+            Object.fromEntries(
+              [...a.querySelectorAll('[data-setting]')].map((x) => [
+                x.dataset.setting,
+                Number(x.value),
+              ]),
+            ),
+          )
+        a.querySelector('.noiseapply').onclick = (e) =>
+          run(e.target, 'noise', {
+            mode:
+              a.querySelector('.noise').value === 'none' ? null : a.querySelector('.noise').value,
+            level: Number(a.querySelector('.bridge-noise').value),
+          })
+        a.querySelector('.gainapply').onclick = (e) =>
+          run(e.target, 'gain', { db: Number(a.querySelector('.bridge-gain').value) })
+        a.querySelector('.speakerboostapply').onclick = (e) =>
+          run(e.target, 'speaker-boost', { db: Number(a.querySelector('.speaker-boost').value) })
+        a.querySelector('.bargein').onclick = (e) =>
+          run(e.target, 'barge-in', { enabled: !latest.boards.find((b) => b.id === id).bargeIn })
+        a.querySelector('.videoapply').onclick = (e) =>
+          run(e.target, 'video', { fps: Number(a.querySelector('.fps').value) })
+        a.querySelector('.vadapply').onclick = (e) =>
+          run(e.target, 'vad', {
+            threshold: Number(a.querySelector('.threshold').value),
+            silence_duration_ms: Number(a.querySelector('.silence').value),
+          })
+      }
+      async function api(path, data) {
+        const r = await fetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data ?? {}),
+        })
+        const result = await r.json()
+        if (!r.ok) throw Error(result.error || `HTTP ${r.status}`)
+        return result
+      }
+      $('stopall').onclick = async () => {
+        const b = $('stopall')
+        b.disabled = true
+        b.textContent = 'Stopping…'
+        try {
+          await api('/api/stop-all')
+        } catch (e) {
+          $('globalerror').textContent = e.message
+          $('globalerror').dataset.source = 'action'
+        } finally {
+          b.disabled = false
+          b.textContent = 'Stop both boards'
+        }
+      }
+      $('panic').onclick = async () => {
+        const b = $('panic')
+        b.disabled = true
+        b.textContent = 'Silencing…'
+        try {
+          await api('/api/panic')
+        } catch (e) {
+          $('globalerror').textContent = e.message
+          $('globalerror').dataset.source = 'action'
+        } finally {
+          b.disabled = false
+          b.textContent = 'PANIC · silence both'
+        }
+      }
+      $('natural').onclick = async () => {
+        const b = $('natural')
+        b.disabled = true
+        $('globalerror').textContent = ''
+        try {
+          await api('/api/natural', {
+            topic: $('topic').value,
+            seconds: Number($('duration').value),
+          })
+        } catch (e) {
+          $('globalerror').textContent = e.message
+          $('globalerror').dataset.source = 'action'
+        } finally {
+          b.disabled = false
+        }
+      }
+      async function refresh() {
+        try {
+          const r = await fetch('/api/state')
+          if (!r.ok) throw Error('Controller unavailable')
+          latest = await r.json()
+          if ($('globalerror').dataset.source === 'network') {
+            $('globalerror').textContent = ''
+            delete $('globalerror').dataset.source
+          }
+          $('runstate').textContent = latest.experiment
+            ? `${latest.experiment.state.toUpperCase()} · ${Math.max(0, Math.ceil((latest.experiment.endsAt - Date.now()) / 1000))} s remaining`
+            : 'Idle'
+          for (const b of latest.boards) {
+            const a = $(b.id)
+            a.querySelector('.status').textContent =
+              `${b.connected ? b.phase.toUpperCase() : 'OFFLINE'} · USB ${b.serial ? 'ON' : 'OFF'}`
+            a.querySelector('.message').textContent = b.message || 'Ready for a session'
+            const character = a.querySelector('.character')
+            if (!character.dataset.dirty || !['idle', 'offline'].includes(b.phase)) {
+              character.value = b.character
+              delete character.dataset.dirty
+            }
+            a.querySelector('.mute').textContent = b.microphoneMuted
+              ? 'Unmute Flora mic'
+              : 'Mute Flora mic'
+            a.querySelector('.mute').disabled =
+              b.character !== 'flora' || !b.connected || b.phase === 'idle'
+            a.querySelector('.start').disabled =
+              !b.connected || b.closing || Boolean(a.querySelector('.start').dataset.busy)
+            a.querySelector('.end').disabled =
+              b.closing || Boolean(a.querySelector('.end').dataset.busy)
+            a.querySelector('.end').textContent = a.querySelector('.end').disabled
+              ? 'Stopping…'
+              : 'Stop'
+            a.querySelector('.audio').disabled =
+              !b.serial || Boolean(a.querySelector('.audio').dataset.busy)
+            for (const x of a.querySelectorAll('[data-setting]'))
+              if (
+                !x.dataset.dirty &&
+                document.activeElement !== x &&
+                b.settings[x.dataset.setting] !== undefined
+              )
+                x.value = b.settings[x.dataset.setting]
+            a.querySelector('.gainapply').disabled =
+              b.character !== 'zuck' || !b.connected || b.phase === 'idle'
+            a.querySelector('.gainstate').textContent =
+              b.phase === 'idle' || b.bridgeGainDb === undefined
+                ? 'Awaiting accepted gain'
+                : `Applied: ${b.bridgeGainDb} dB`
+            a.querySelector('.speakerboostapply').disabled =
+              b.character !== 'flora' || !b.connected || b.phase === 'idle'
+            a.querySelector('.speakerbooststate').textContent =
+              `Applied: ${b.speakerBoostDb ?? 0} dB`
+            a.querySelector('.bargein').disabled =
+              b.character !== 'zuck' || !b.connected || b.phase === 'idle'
+            a.querySelector('.bargein').textContent = b.bargeIn
+              ? 'Disable experimental speech hold'
+              : 'Enable experimental speech hold'
+            a.querySelector('.holdstate').textContent = b.bargeIn
+              ? `${b.speakerHeld ? 'SPEAKER HELD' : 'Listening'} · ${b.bargeInTriggers ?? 0} detections`
+              : 'Off'
+            a.querySelector('.metrics').textContent =
+              `Applied: ${JSON.stringify(b.settings)}\nSignal: ${JSON.stringify(b.stats)}`
+            a.querySelector('.accepted').textContent =
+              `Accepted Flora VAD: ${JSON.stringify(b.vad ?? null)} · noise: ${JSON.stringify(b.noise ?? null)}`
+            const timeline = a.querySelector('.timeline')
+            timeline.replaceChildren()
+            for (const e of b.events
+              .filter((x) => !['audio-stats', 'device-state'].includes(x.type))
+              .slice(-22)
+              .reverse()) {
+              const row = document.createElement('div')
+              row.className = 'entry'
+              const t = document.createElement('div')
+              t.className = 'time'
+              t.textContent = new Date(e.time).toLocaleTimeString()
+              row.append(t)
+              const text = document.createElement('div')
+              text.textContent =
+                e.transcript ||
+                [e.type, e.event, e.command, e.message, e.status, e.code]
+                  .filter(Boolean)
+                  .join(' · ')
+              row.append(text)
+              timeline.append(row)
+            }
+          }
+        } catch (e) {
+          $('globalerror').textContent = e.message
+          $('globalerror').dataset.source = 'network'
+        } finally {
+          setTimeout(refresh, 1000)
+        }
+      }
+      refresh()
+    </script>
+  </body>
+</html>

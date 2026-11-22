@@ -229,7 +229,8 @@ class Observer(EventHandler):
                  warmup_before_publishing: bool = True,
                  microphone_gain_db: float = 0.0,
                  server_aec: bool = False, aec_delay_ms: int = 200,
-                 microphone_auto_gain: bool = False):
+                 microphone_auto_gain: bool = False,
+                 capture_supplies_clock: bool = False):
         super().__init__()
         self.recording = recording
         self.diagnostic_silent_mic = diagnostic_silent_mic
@@ -238,15 +239,34 @@ class Observer(EventHandler):
         self.microphone_publishing_started = not warmup_before_publishing
         self.opening_microphone_gate = OpeningMicrophoneGate()
         self.microphone_gain = MicrophoneGain(microphone_gain_db, microphone_auto_gain)
+        self.microphone_gain_db = microphone_gain_db
         self.last_microphone_gain_report = 0.0
         self.server_echo_canceller = ServerEchoCanceller(aec_delay_ms) if server_aec else None
+        self.microphone_noise_suppressor = None
+        self.microphone_noise_level = -1
+        self.experiment_events = []
+        self.experiment_sequence = 0
+        self.experiment_video_fps = None
+        self.experiment_last_video_at = 0.0
+        self.experiment_speaker_rms = 0.0
+        self.experiment_last_voice_ms = 0
+        self.barge_in_hold = None
+        self.last_playback_voice_at = 0.0
+        if width == 368 and height == 448:
+            from pywebrtc_audio import NoiseSuppressor
+            self.microphone_noise_suppressor = NoiseSuppressor(sample_rate=16000, level=2)
+            self.microphone_noise_level = 2
         self.width, self.height = width, height
         self.video_format = video_format
         self.fit, self.background = fit, background
         self.content_type = ("image/jpeg" if video_format == "jpeg" else
                              "video/h264" if video_format == "h264" else "application/x-" + video_format)
         self.client: CallClient | None = None
-        self.microphone = CustomAudioSource(16000, 1, True)
+        # Warm capture supplies silence on its own ADC clock during the
+        # opening gate. Both Audio Lab boards capture from startup; ordinary
+        # 2.06 firmware still needs SDK silence until it opens its microphone.
+        self.microphone = CustomAudioSource(16000, 1,
+            not (capture_supplies_clock or (width == 368 and height == 448)))
         self.microphone_track = CustomAudioTrack(self.microphone)
         self.attached: set[str] = set()
         self.condition = threading.Condition()
@@ -304,6 +324,15 @@ class Observer(EventHandler):
     def on_app_message(self, message: dict, sender: str) -> None:
         if not isinstance(message, dict):
             return
+        with self.condition:
+            hold = getattr(self, "barge_in_hold", None)
+            if hold:
+                hold.provider(message)
+            self.experiment_sequence = getattr(self, "experiment_sequence", 0) + 1
+            self.experiment_events = getattr(self, "experiment_events", [])
+            self.experiment_events.append({"sequence": self.experiment_sequence,
+                                           "time": int(time.time() * 1000), "message": message})
+            self.experiment_events = self.experiment_events[-100:]
         LOG.info("Avatar event=%s", message.get("event", message.get("type", "unknown")))
         if self.recording:
             self.recording.record("avatar-event", message, time.monotonic())
@@ -325,9 +354,26 @@ class Observer(EventHandler):
     def microphone_frames(self, pcm: bytes) -> bytes:
         if self.diagnostic_silent_mic:
             return bytes(len(pcm))
+        suppressor = getattr(self, "microphone_noise_suppressor", None)
+        cleaned = pcm
+        if suppressor:
+            # Train the noise estimate throughout warm capture, including the
+            # protected opening. Gate publication after processing, not its state.
+            cleaned = suppressor.process(np.frombuffer(pcm, dtype="<i2")).astype(
+                "<i2", copy=False).tobytes()
         with self.condition:
-            forwarded = self.opening_microphone_gate.microphone(pcm)
-        return self.microphone_gain.apply(forwarded)
+            forwarded = self.opening_microphone_gate.microphone(cleaned)
+        forwarded = self.microphone_gain.apply(forwarded)
+        with self.condition:
+            hold = getattr(self, "barge_in_hold", None)
+            if hold and hold.microphone(forwarded, self.opening_microphone_gate.complete,
+                                         time.monotonic() - self.last_playback_voice_at < .3):
+                LOG.info("Microphone speech detected; holding local speaker pending new user turn")
+                if self.recording:
+                    self.recording.record("barge-in-hold", {"active": True,
+                                          "probability": hold.probability,
+                                          "echo_correlation": hold.echo_correlation}, time.monotonic())
+        return forwarded
 
     def audio(self, participant: str, data, source: str) -> None:
         # ctypes/native callbacks can recreate Python thread-local state for
@@ -432,6 +478,14 @@ class Observer(EventHandler):
                 # after its first audio chunk. Warm idle video before greeting.
                 LOG.info("Video warmed for one second; publishing silent learner track")
                 self.client.update_publishing({"microphone": {"isPublishing": True}})
+            fps = getattr(self, "experiment_video_fps", None)
+            if self.sequence and fps is not None:
+                # A short, bounded startup burst lets the native player attach
+                # before the avatar freezes. Never keep decoding idle video.
+                effective_fps = 2 if fps == 0 and self.sequence < 3 else fps
+                if effective_fps == 0 or captured_at - self.experiment_last_video_at < 1.0 / effective_fps:
+                    continue
+            self.experiment_last_video_at = captured_at
             # Codec/display initialization and first PCM playback coincide at
             # startup. Reduce JPEG work/packet size for two seconds, then keep
             # the established picture quality. Dimensions and media deadlines
@@ -458,6 +512,7 @@ class Observer(EventHandler):
                 self.condition.notify_all()
 
     def join(self, url: str, token: str) -> None:
+        self.room_url = url
         self.client = CallClient(event_handler=self)
         self.client.set_user_name("Gea video observer")
         self.client.update_subscription_profiles({"base": {
@@ -553,18 +608,93 @@ class Handler(BaseHTTPRequestHandler):
         if not secrets.compare_digest(self.headers.get("Authorization", ""), "Bearer " + self.server.token):
             self.json(401, {"error": "Unauthorized"})
             return
+        body = {}
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 8192:
                 raise ValueError("Invalid body length")
             self.connection.settimeout(12)
             body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                body = {}
+                raise ValueError("Expected an object")
             if self.path == "/stop":
                 identity = body.get("stream_id")
                 if not isinstance(identity, str):
                     raise ValueError("Invalid stream")
                 self.server.remove(identity)
                 self.json(200, {"closed": True})
+                return
+            if self.path == "/experiment/audio":
+                if not getattr(self.server, "experiment_controls", False):
+                    self.json(404, {"error": "Experiment controls disabled"})
+                    return
+                room_url = body.get("room_url")
+                with self.server.lock:
+                    observer = next((item for item in self.server.streams.values()
+                                     if getattr(item, "room_url", None) == room_url and not item.closed), None)
+                if observer is None:
+                    self.json(404, {"error": "No active observer for this room"})
+                    return
+                # Validate the complete patch before changing any setting or
+                # sending a prompt; a rejected request must have no side effects.
+                if "prompt" in body and (not isinstance(body["prompt"], str) or
+                                         not 1 <= len(body["prompt"]) <= 4096):
+                    raise ValueError("Invalid prompt")
+                if "video_fps" in body and (type(body["video_fps"]) is not int or
+                                            not 0 <= body["video_fps"] <= 30):
+                    raise ValueError("Invalid frame rate")
+                if "noise_level" in body and (type(body["noise_level"]) is not int or
+                                             body["noise_level"] not in (-1, 0, 1, 2, 3)):
+                    raise ValueError("Invalid noise level")
+                if "barge_in" in body and type(body["barge_in"]) is not bool:
+                    raise ValueError("Invalid barge-in setting")
+                if "microphone_gain_db" in body and (
+                        type(body["microphone_gain_db"]) not in (int, float) or
+                        not 0 <= body["microphone_gain_db"] <= 12):
+                    raise ValueError("Invalid microphone gain")
+                if "microphone_gain_db" in body:
+                    gain = body["microphone_gain_db"]
+                    current = observer.microphone_gain
+                    replacement = MicrophoneGain(gain, current.processor is not None)
+                    with observer.condition:
+                        observer.microphone_gain = replacement
+                        observer.microphone_gain_db = gain
+                if "barge_in" in body:
+                    from barge_in import BargeInHold
+                    hold = BargeInHold() if body["barge_in"] else None
+                    with observer.condition:
+                        observer.barge_in_hold = hold
+                if "prompt" in body:
+                    prompt = body["prompt"]
+                    if not isinstance(prompt, str) or not 1 <= len(prompt) <= 4096:
+                        raise ValueError("Invalid prompt")
+                    observer.client.send_app_message({"event": "chat-msg", "name": "Experiment",
+                                                      "message": prompt}, completion=lambda *args: None)
+                if "video_fps" in body:
+                    fps = body["video_fps"]
+                    if type(fps) is not int or not 0 <= fps <= 30:
+                        raise ValueError("Invalid frame rate")
+                    observer.experiment_video_fps = fps
+                if "noise_level" in body:
+                    level = body["noise_level"]
+                    if type(level) is not int or level not in (-1, 0, 1, 2, 3):
+                        raise ValueError("Invalid noise level")
+                    from pywebrtc_audio import NoiseSuppressor
+                    suppressor = None if level == -1 else NoiseSuppressor(sample_rate=16000, level=level)
+                    with observer.condition:
+                        observer.microphone_noise_suppressor = suppressor
+                        observer.microphone_noise_level = level
+                self.json(200, {"noise_level": observer.microphone_noise_level,
+                                "microphone_gain_db": getattr(observer, "microphone_gain_db", 0.0),
+                                "barge_in": getattr(observer, "barge_in_hold", None) is not None,
+                                "speaker_held": bool(getattr(observer, "barge_in_hold", None) and observer.barge_in_hold.active),
+                                "barge_in_triggers": observer.barge_in_hold.triggers if getattr(observer, "barge_in_hold", None) else 0,
+                                "video_fps": getattr(observer, "experiment_video_fps", None),
+                                "speaker_rms": getattr(observer, "experiment_speaker_rms", 0.0),
+                                "last_voice_ms": getattr(observer, "experiment_last_voice_ms", 0),
+                                "microphone_ready": observer.opening_microphone_gate.complete,
+                                "events": getattr(observer, "experiment_events", [])})
                 return
             if self.path != "/streams":
                 self.json(404, {"error": "Not found"})
@@ -582,14 +712,19 @@ class Handler(BaseHTTPRequestHandler):
                 identity = secrets.token_hex(24)
                 prefix = self.server.record_prefix
                 recording = (MediaRecording(Path(prefix + "-" + time.strftime("%Y%m%dT%H%M%S")
-                                                 + "-" + identity[:8])) if prefix else None)
+                                                 + "-" + identity[:8]),
+                                            seconds=0 if getattr(self.server, "experiment_controls", False) else 45)
+                             if prefix else None)
                 observer = Observer(width, height, self.server.video_format, fit, background, recording,
                                     self.server.diagnostic_silent_mic,
                                     self.server.diagnostic_hold_opening_video,
                                     self.server.warmup_before_publishing,
                                     self.server.microphone_gain_db,
                                     self.server.server_aec, self.server.aec_delay_ms,
-                                    self.server.microphone_auto_gain)
+                                    self.server.microphone_auto_gain,
+                                    getattr(self.server, "experiment_controls", False))
+                if getattr(self.server, "experiment_controls", False):
+                    observer.experiment_video_fps = 0
                 self.server.streams[identity] = observer
             try:
                 observer.join(url, token)
@@ -605,7 +740,10 @@ class Handler(BaseHTTPRequestHandler):
             timer = threading.Timer(30, expire_unused)
             timer.daemon = True
             timer.start()
-        except (KeyError, ValueError, TypeError):
+        except (KeyError, ValueError, TypeError) as error:
+            LOG.warning("Invalid bridge request: %s; dimensions=%sx%s fit=%s background=%s",
+                        type(error).__name__, body.get("width"), body.get("height"),
+                        body.get("fit"), body.get("background"))
             self.json(400, {"error": "Invalid request"})
         except Exception:
             LOG.error("Video observer connection failed")
@@ -657,8 +795,9 @@ class Handler(BaseHTTPRequestHandler):
                         # Bound startup and a dead upstream without a paid room owner.
                         if time.monotonic() - (observer.last_frame or observer.started) > (15 if sequence else 150):
                             return
-                        if (observer.diagnostic_hold_opening_video and sequence and
-                                not observer.opening_microphone_gate.complete and
+                        if (sequence and (observer.experiment_video_fps == 0 or
+                                (observer.diagnostic_hold_opening_video and
+                                 not observer.opening_microphone_gate.complete)) and
                                 time.monotonic() - last_write >= 1):
                             break
                         observer.condition.wait(timeout=min(1.0, observer.playback.video_wait(time.monotonic())))
@@ -764,9 +903,25 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     payload = message.encode()
                     started = time.monotonic()
+                    if message.startswith('{"pcm":"'):
+                        original_pcm = base64.b64decode(message[8:-2])
+                        with observer.condition:
+                            hold = getattr(observer, "barge_in_hold", None)
+                            was_held = bool(hold and hold.active)
+                            delivered_pcm = hold.speaker(original_pcm) if hold else original_pcm
+                            if was_held and not hold.active and observer.recording:
+                                observer.recording.record("barge-in-hold", {"active": False}, started)
+                        if delivered_pcm != original_pcm:
+                            payload = ('{"pcm":"' + base64.b64encode(delivered_pcm).decode("ascii") + '"}').encode()
                     send(1, payload)
                     if message.startswith('{"pcm":"'):
-                        pcm = base64.b64decode(message[8:-2])
+                        pcm = delivered_pcm
+                        if getattr(self.server, "experiment_controls", False):
+                            samples = np.frombuffer(pcm, dtype="<i2").astype(np.float64)
+                            observer.experiment_speaker_rms = float(np.sqrt(np.mean(samples * samples)))
+                            if observer.experiment_speaker_rms > 200:
+                                observer.experiment_last_voice_ms = int(time.time() * 1000)
+                                observer.last_playback_voice_at = started
                         if observer.server_echo_canceller:
                             observer.server_echo_canceller.rendered(pcm, started)
                         with observer.condition:
@@ -879,6 +1034,7 @@ def main() -> None:
                         help="Boost quiet post-AEC input by 0–12 dB with peak protection (default: 0)")
     parser.add_argument("--microphone-auto-gain", action="store_true",
                         help="Native WebRTC AGC2 after AEC and mute gates; at most 24 dB adaptive gain")
+    parser.add_argument("--experiment-controls", action="store_true", help="Enable authenticated room-scoped live audio controls")
     parser.add_argument("--server-aec", action="store_true",
                         help="Run native WebRTC AEC3 on mic input using this device's speaker PCM")
     parser.add_argument("--aec-delay-ms", type=int, default=200,
@@ -921,6 +1077,7 @@ def main() -> None:
                     not args.diagnostic_publish_immediately, args.microphone_gain_db,
                     args.server_aec, args.aec_delay_ms,
                     args.microphone_auto_gain)
+    server.experiment_controls = args.experiment_controls
     LOG.info("Native A/V bridge listening on port %d; video=%s", args.port, args.video_format)
     LOG.info("Post-AEC microphone boost=%.1f dB with peak protection", args.microphone_gain_db)
     LOG.info("Microphone automatic gain=%s (native WebRTC AGC2)", args.microphone_auto_gain)

@@ -1,0 +1,71 @@
+{
+  "name": "audio-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "gea": {
+    "id": "audio-lab",
+    "name": "Audio Lab",
+    "entry": "main.tsx",
+    "runtime": "gea",
+    "cssDevicePixelRatio": 1,
+    "targets": {
+      "esp32": {
+        "sdkconfig": "sdkconfig.defaults",
+        "boards": {
+          "esp32-s3-touch-amoled-2.06": {
+            "defines": {
+              "GEA_AUDIO_AEC_MICROPHONES": 2,
+              "GEA_AUDIO_AEC_AUTO_GAIN": 1,
+              "GEA_AUDIO_DMA_DESCRIPTORS": 4,
+              "GEA_AUDIO_AEC_OUTPUT_GAIN_SCALE": "0.25f"
+            },
+            "build": {
+              "renderer": {
+                "fuseReplayFlush": true
+              }
+            }
+          },
+          "esp32-s3-touch-amoled-1.8": {
+            "build": {
+              "renderer": {
+                "fuseReplayFlush": true
+              },
+              "display": {
+                "presentStream": "continuous",
+                "framebufferStream": "continuous"
+              }
+            },
+            "defines": {
+              "GEA_AUDIO_AEC_AUTO_GAIN": 1,
+              "GEA_AUDIO_AEC_INPUT_GAIN_DB": 18,
+              "GEA_AUDIO_AEC_OUTPUT_GAIN_SCALE": "1.0f"
+            }
+          }
+        }
+      }
+    },
+    "defines": [
+      "GEA_AUDIO_FULL_DUPLEX=1",
+      "GEA_AUDIO_ECHO_CANCELLATION=1",
+      "GEA_AUDIO_AEC_OUTPUT_GAIN_SCALE=0.501187234f",
+      "GEA_EMBEDDED_WIFI_STATIC_TX_BUFFERS=8",
+      "GEA_EMBEDDED_WIFI_CACHE_TX_BUFFERS=16",
+      "GEA_EMBEDDED_WIFI_STATIC_RX_BUFFERS=8",
+      "GEA_EMBEDDED_WIFI_DYNAMIC_RX_BUFFERS=32",
+      "GEA_EMBEDDED_RUNTIME_TASK_STACK_BYTES=524288",
+      "GEA_EMBEDDED_RUNTIME_TASK_STACK_EXTERNAL=1",
+      "GEA_EMBEDDED_RENDER_WORKER_STACK_EXTERNAL=1",
+      "GEA_EMBEDDED_DISPLAY_RGB_BOUNCE=0",
+      "GEA_EMBEDDED_DISPLAY_RGB_PCLK_HZ=8000000",
+      "GEA_EMBEDDED_PERF=0",
+      "GEA_EMBEDDED_RUNTIME_TASK_PRIORITY=3",
+      "GEA_EMBEDDED_FRAME_SCHEDULER_MAX_CATCHUP_FRAMES_BEFORE_YIELD=1",
+      "GEA_EMBEDDED_DISPLAY_FLUSH_CHUNK_MAX=8",
+      "GEA_EMBEDDED_DISPLAY_FLUSH_QUEUE_DEPTH=2",
+      "GEA_EMBEDDED_DISPLAY_FLUSH_BUFFER_MAX_BYTES=32768",
+      "GEA_AUDIO_EXPERIMENT=1"
+    ]
+  }
+}

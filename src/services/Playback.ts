@@ -14,11 +14,11 @@ export class VideoPlayer implements VideoPlayback {
   }
 
   async setSource(url: string): Promise<void> {
-    console.info('[Amuse] Opening video; URL length:', url.length)
+    console.log(`[Amuse] Opening video; URL length: ${url.length}`)
     this.element.src = url
-    console.info('[Amuse] Video URL assigned; length:', this.element.src.length)
+    console.log(`[Amuse] Video URL assigned; length: ${this.element.src.length}`)
     await this.element.play()
-    console.info('[Amuse] Video playback started')
+    console.log('[Amuse] Video playback started')
   }
 
   stop(): void {

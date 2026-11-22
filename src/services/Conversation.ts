@@ -24,18 +24,20 @@ export class Conversation {
 
   attach(video: VideoPlayback): void {
     this.video = video
-    console.info('[Amuse] Video player attached')
+    console.log('[Amuse] Video player attached')
     video.onPlaying(() => {
       if (!this.stopping && this.call) {
         this.options.onVideo(true)
         this.update('connected', '')
-        clearTimeout(this.watchdog)
+        if (this.watchdog !== undefined) {
+          clearTimeout(this.watchdog)
+        }
       }
     })
   }
 
   private update(phase: Phase, message: string): void {
-    console.info('[Amuse]', phase)
+    console.log(`[Amuse] ${phase}`)
     this.phase = phase
     this.message = message
     this.options.onChange(phase, message)
@@ -90,7 +92,7 @@ export class Conversation {
         return
       }
 
-      console.info('[Amuse] Avatar event', typeof data.type === 'string' ? data.type : 'untyped')
+      console.log(`[Amuse] Avatar event ${typeof data.type === 'string' ? data.type : 'untyped'}`)
 
       if (this.stopping) {
         call.sendAppMessage({ event: 'force-end' }, '*')
@@ -125,7 +127,7 @@ export class Conversation {
       return
     }
 
-    console.info('[Amuse] Room created; joining', this.room.session_id)
+    console.log(`[Amuse] Room created; joining ${this.room.session_id}`)
     await call.join({
       url: this.room.room_url,
       token: this.room.token,
@@ -134,7 +136,7 @@ export class Conversation {
       videoSource: false,
       startAudioOff: this.stopping,
     })
-    console.info('[Amuse] Room joined')
+    console.log('[Amuse] Room joined')
     if (this.stopping) {
       call.setLocalAudio(false)
 
@@ -147,7 +149,7 @@ export class Conversation {
     }, 150000)
     const source = await this.options.videoBridge.start(this.room, framing)
 
-    console.info('[Amuse] Video source ready; player attached:', this.video !== null)
+    console.log(`[Amuse] Video source ready; player attached: ${this.video !== null}`)
 
     if (!this.stopping) {
       await this.video?.setSource(source)
@@ -160,7 +162,10 @@ export class Conversation {
     }
 
     this.stopping = true
-    clearTimeout(this.watchdog)
+    if (this.watchdog !== undefined) {
+      clearTimeout(this.watchdog)
+    }
+
     this.options.onVideo(false)
     this.update('closing', '')
     this.call?.setLocalAudio(false)
@@ -174,21 +179,29 @@ export class Conversation {
     }
   }
 
+  sendText(message: string): void {
+    if (this.stopping || !this.call || this.phase !== 'connected') {
+      throw new Error('Connect the avatar before sending text.')
+    }
+
+    this.call.sendAppMessage({ event: 'chat-msg', name: 'Experiment', message }, '*')
+  }
+
   private async close(message: string): Promise<void> {
     // Release bridge audio and microphone capture immediately. Closing the socket
     // rejects a pending join; waiting for join before closing deadlocks Stop.
     await this.destroyCall()
-    console.info('[Amuse] Waiting for pending creation')
+    console.log('[Amuse] Waiting for pending creation')
     await this.opening?.catch(() => {})
     try {
       await this.options.videoBridge.stop()
     } catch {
       // Hosted termination below also removes the observer's source. It does
       // not depend on the laptop being reachable during Stop.
-      console.info('[Video bridge] Observer cleanup request failed')
+      console.log('[Video bridge] Observer cleanup request failed')
     }
 
-    console.info('[Amuse] Terminating avatar')
+    console.log('[Amuse] Terminating avatar')
     const room = this.room
 
     if (room) {
@@ -211,7 +224,7 @@ export class Conversation {
         try {
           const state = await this.options.api.status(room.session_id)
 
-          console.info('[Amuse] Remote status', state.session_status)
+          console.log(`[Amuse] Remote status ${state.session_status}`)
           confirmed = ended.has(state.session_status)
         } catch {
           // A failed status request is not confirmation of termination.
@@ -240,12 +253,12 @@ export class Conversation {
     this.call = null
     if (call) {
       try {
-        console.info('[Amuse] Leaving room')
+        console.log('[Amuse] Leaving room')
         await call.leave()
       } finally {
-        console.info('[Amuse] Destroying call')
+        console.log('[Amuse] Destroying call')
         await call.destroy()
-        console.info('[Amuse] Call destroyed')
+        console.log('[Amuse] Call destroyed')
       }
     }
   }

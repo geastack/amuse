@@ -1,4 +1,5 @@
 {
   "elevenlabs_agent_id": "${ALFRED_ELEVENLABS_AGENT_ID}",
-  "elevenlabs_disable_first_message_interruptions": true
+  "elevenlabs_disable_first_message_interruptions": true,
+  "elevenlabs_interruptions_enabled": true
 }
